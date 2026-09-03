@@ -1710,3 +1710,274 @@ body {
 .save-settings-button:hover {
   background: #2563eb;
 }
+
+/* =========================================
+   ANALYST VIEW
+========================================= */
+
+.analyst-view-container {
+  border-bottom: 1px solid #202c42;
+  background: #0d1525;
+}
+
+.analyst-view-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+
+  padding: 18px 24px;
+
+  border: none;
+  background: transparent;
+
+  color: #70a7ff;
+
+  cursor: pointer;
+
+  text-align: left;
+}
+
+.analyst-view-toggle:hover {
+  background: #111c31;
+}
+
+.analyst-view-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.analyst-view-title > svg {
+  flex-shrink: 0;
+}
+
+.analyst-view-title div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analyst-view-title strong {
+  color: #dbeafe;
+  font-size: 14px;
+}
+
+.analyst-view-title span {
+  color: #71809d;
+  font-size: 12px;
+}
+
+
+/* CONTENT */
+
+.analyst-view-content {
+  border-top: 1px solid #202c42;
+}
+
+
+/* ANALYST SECTION */
+
+.analyst-section {
+  padding: 22px 24px;
+  border-bottom: 1px solid #202c42;
+}
+
+.analyst-section:last-child {
+  border-bottom: none;
+}
+
+
+/* SECTION HEADER */
+
+.analyst-section-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+
+  color: #70a7ff;
+}
+
+.analyst-section-header > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.analyst-section-header div {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analyst-section-header strong {
+  color: #edf2fa;
+  font-size: 14px;
+}
+
+.analyst-section-header span {
+  color: #71809d;
+  font-size: 12px;
+}
+
+
+/* ANALYST GRID */
+
+.analyst-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.analyst-metric {
+  padding: 12px;
+
+  background: #131e32;
+
+  border: 1px solid #26324a;
+  border-radius: 8px;
+}
+
+.analyst-metric span {
+  display: block;
+
+  margin-bottom: 6px;
+
+  color: #71809d;
+  font-size: 11px;
+}
+
+.analyst-metric strong {
+  color: #edf2fa;
+  font-size: 13px;
+
+  word-break: break-word;
+}
+
+
+/* ML */
+
+.ml-attack {
+  color: #ff6b6b !important;
+}
+
+.ml-benign {
+  color: #4ade80 !important;
+}
+
+.ml-source {
+  margin-top: 14px;
+
+  color: #71809d;
+
+  font-size: 11px;
+}
+
+.ml-source strong {
+  display: block;
+
+  margin-top: 4px;
+
+  color: #8bb8ff;
+
+  font-size: 12px;
+}
+
+
+/* RISK FUSION */
+
+.fusion-flow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  gap: 7px;
+
+  padding: 15px 0;
+
+  overflow-x: auto;
+}
+
+.fusion-step {
+  padding: 7px 10px;
+
+  border-radius: 6px;
+
+  background: #172b61;
+
+  border: 1px solid #29478c;
+
+  color: #8bb8ff;
+
+  font-size: 10px;
+  font-weight: 700;
+
+  white-space: nowrap;
+}
+
+.fusion-step.final {
+  background: #173b30;
+
+  border-color: #21634c;
+
+  color: #4ade80;
+}
+
+.fusion-flow > span {
+  color: #64748b;
+  font-size: 13px;
+}
+
+
+.fusion-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  margin-top: 8px;
+
+  padding: 13px;
+
+  background: #131e32;
+
+  border: 1px solid #26324a;
+
+  border-radius: 8px;
+}
+
+.fusion-result span {
+  color: #71809d;
+  font-size: 12px;
+}
+
+.fusion-result strong {
+  color: #edf2fa;
+  font-size: 14px;
+}
+
+
+/* =========================================
+   ATTACK ML HIGHLIGHT
+========================================= */
+
+.assessment-card strong.ml-attack {
+  color: #ff6464 !important;
+}
+
+
+/* =========================================
+   MOBILE
+========================================= */
+
+@media (max-width: 700px) {
+
+  .analyst-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .fusion-flow {
+    justify-content: flex-start;
+  }
+
+}

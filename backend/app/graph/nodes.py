@@ -1,14 +1,107 @@
+"""
+Sentinel AI - LangGraph Nodes
+
+Purpose
+-------
+Individual nodes used by the Sentinel security analysis workflow.
+
+Workflow
+--------
+Supervisor
+    ↓
+Threat Analysis
+    ↓
+IOC Intelligence
+    ↓
+ML Detection + Cache
+    ↓
+Risk Fusion
+    ↓
+Recommendation
+    ↓
+LLM Explanation
+    ↓
+Security Notification
+
+
+Architecture Principle
+----------------------
+The LLM does NOT determine whether something is malicious.
+
+Security decisions are produced from:
+
+    Rule-based threat analysis
+            +
+    IOC intelligence
+            +
+    ML detection
+            ↓
+        Risk Agent
+
+The ML model is a binary network-flow classifier:
+
+    ATTACK
+    BENIGN
+
+The LLM only explains HIGH/CRITICAL results.
+"""
+
+# ============================================================
+# AGENT IMPORTS
+# ============================================================
+
 from app.agents.threat_agent import ThreatAgent
 from app.agents.risk_agent import RiskAgent
 from app.agents.recommendation_agent import RecommendationAgent
 from app.agents.supervisor import SupervisorAgent
 
+
+# ============================================================
+# ENGINE IMPORTS
+# ============================================================
+
 from app.engines.threat_engine import ThreatEngine
+
+
+# ============================================================
+# TOOL IMPORTS
+# ============================================================
 
 from app.tools.ioc_lookup import IOCLookup
 
+
+# ============================================================
+# SERVICE IMPORTS
+# ============================================================
+
 from app.services.llm_service import LLMService
 from app.services.notification_service import NotificationService
+
+
+# ============================================================
+# CACHE
+# ============================================================
+
+from app.cache.ml_cache import MLCache
+
+
+# ============================================================
+# ML
+# ============================================================
+
+from ml.detector import ml_detector
+
+
+# ============================================================
+# ZEEK FEATURE EXTRACTION
+# ============================================================
+
+from app.ingestion.zeek_flow_features import ZeekFlowFeatureExtractor
+
+
+# ============================================================
+# LOGGER
+# ============================================================
 
 from app.utils.logger import logger
 
@@ -16,72 +109,21 @@ from app.utils.logger import logger
 # ============================================================
 # SUPERVISOR NODE
 # ============================================================
-#
-# The Supervisor is the entry point of the Sentinel workflow.
-#
-# Its responsibility is to decide which analysis path should
-# be followed.
-#
-# Possible decisions:
-#
-#     FULL_ANALYSIS
-#         Threat -> IOC -> Risk -> Recommendation
-#
-#     THREAT_ONLY
-#         Threat -> Risk -> Recommendation
-#
-# The Supervisor itself does not calculate the threat score.
-# ============================================================
 
 def supervisor_node(state):
+    """
+    Initialize and control the Sentinel security workflow.
+    """
 
     logger.info(
         "SUPERVISOR NODE | Starting Sentinel workflow"
     )
 
-    # Ask the SupervisorAgent to decide which workflow
-    # should be executed.
     state = SupervisorAgent.start(state)
-
-    # --------------------------------------------------------
-    # Initialize IOC fields with safe default values.
-    #
-    # If the Supervisor chooses THREAT_ONLY, the IOC node
-    # will be skipped.
-    #
-    # These defaults make sure downstream nodes still have
-    # valid values to work with.
-    # --------------------------------------------------------
-
-    state.setdefault(
-        "malicious_ip",
-        False
-    )
-
-    state.setdefault(
-        "abuse_score",
-        0
-    )
-
-    # If IOC is skipped, use the country from the original log.
-    state.setdefault(
-        "country",
-        state["log"].country
-    )
-
-    state.setdefault(
-        "isp",
-        "Not checked"
-    )
-
-    state.setdefault(
-        "intelligence_source",
-        "NOT_CHECKED"
-    )
 
     logger.info(
         f"SUPERVISOR NODE | "
-        f"Workflow decision={state['next_step']}"
+        f"Workflow decision={state.get('next_step')}"
     )
 
     return state
@@ -90,20 +132,11 @@ def supervisor_node(state):
 # ============================================================
 # THREAT NODE
 # ============================================================
-#
-# Performs the initial threat analysis.
-#
-# CURRENTLY:
-#     ThreatAgent -> rule-based ThreatEngine
-#
-# LATER:
-#     ThreatAgent -> trained ML model
-#
-# We keep this node separate so that the scoring mechanism
-# can later be replaced without redesigning LangGraph.
-# ============================================================
 
 def threat_node(state):
+    """
+    Perform deterministic threat analysis.
+    """
 
     logger.info(
         "THREAT NODE | Starting threat analysis"
@@ -111,23 +144,31 @@ def threat_node(state):
 
     log = state["log"]
 
-    # Calculate the base threat score.
+    # --------------------------------------------------------
+    # Base deterministic score
+    # --------------------------------------------------------
+
     score = ThreatAgent.analyze(log)
 
-    # Calculate an explainable breakdown of the score.
-    breakdown = ThreatEngine.calculate_score_breakdown(
-        log
-    )
+    # --------------------------------------------------------
+    # Explainable score breakdown
+    # --------------------------------------------------------
+
+    breakdown = ThreatEngine.calculate_score_breakdown(log)
+
+    # --------------------------------------------------------
+    # Store results
+    # --------------------------------------------------------
 
     state["score"] = score
     state["score_breakdown"] = breakdown
 
     logger.info(
-        f"THREAT NODE | Threat score calculated = {score}"
+        f"THREAT NODE | Threat score calculated={score}"
     )
 
     logger.info(
-        f"THREAT NODE | Score breakdown = {breakdown}"
+        f"THREAT NODE | Score breakdown={breakdown}"
     )
 
     return state
@@ -136,17 +177,17 @@ def threat_node(state):
 # ============================================================
 # IOC NODE
 # ============================================================
-#
-# Performs IP reputation / threat intelligence lookup.
-#
-# This node runs only when the Supervisor selects:
-#
-#     FULL_ANALYSIS
-#
-# This prevents unnecessary IOC lookups for ordinary events.
-# ============================================================
 
 def ioc_node(state):
+    """
+    Perform IP reputation / IOC intelligence lookup.
+
+    Lookup order:
+
+        Local IOC dataset
+                ↓
+        AbuseIPDB fallback
+    """
 
     ip = state["log"].source_ip
 
@@ -154,27 +195,31 @@ def ioc_node(state):
         f"IOC NODE | Checking IP reputation | IP={ip}"
     )
 
-    # Query the IOC intelligence system.
+    # --------------------------------------------------------
+    # IOC LOOKUP
+    # --------------------------------------------------------
+
     result = IOCLookup.lookup(ip)
 
     # --------------------------------------------------------
-    # Store IOC intelligence in GraphState.
+    # STORE IOC INFORMATION
     # --------------------------------------------------------
 
     state["malicious_ip"] = result["is_malicious"]
-
     state["abuse_score"] = result["abuse_score"]
-
     state["country"] = result["country"]
-
     state["isp"] = result["isp"]
-
     state["intelligence_source"] = (
         result["intelligence_source"]
     )
 
+    # --------------------------------------------------------
+    # LOG IOC RESULT
+    # --------------------------------------------------------
+
     logger.info(
-        f"IOC NODE | Intelligence source used="
+        f"IOC NODE | "
+        f"Intelligence source used="
         f"{result['intelligence_source']} | "
         f"IP={ip} | "
         f"malicious={result['is_malicious']} | "
@@ -182,24 +227,20 @@ def ioc_node(state):
     )
 
     # --------------------------------------------------------
-    # Add IOC intelligence to the threat score.
-    #
-    # CURRENT PoC:
-    #
-    #     malicious IP -> +40
-    #
-    # Later, ML probability and IOC intelligence can be
-    # combined in a more sophisticated scoring system.
+    # IOC CONTRIBUTION
     # --------------------------------------------------------
 
     if result["is_malicious"]:
 
         state["score"] += 40
 
-        state["score_breakdown"]["ioc_reputation"] = 40
+        state["score_breakdown"][
+            "ioc_reputation"
+        ] = 40
 
         logger.warning(
-            f"IOC NODE | MALICIOUS IP DETECTED | "
+            f"IOC NODE | "
+            f"MALICIOUS IP DETECTED | "
             f"IP={ip} | "
             f"Source={result['intelligence_source']} | "
             f"Score increased by 40 | "
@@ -208,16 +249,24 @@ def ioc_node(state):
 
     else:
 
-        state["score_breakdown"]["ioc_reputation"] = 0
+        state["score_breakdown"][
+            "ioc_reputation"
+        ] = 0
 
         logger.info(
-            f"IOC NODE | IP not malicious | "
+            f"IOC NODE | "
+            f"IP not malicious | "
             f"IP={ip} | "
             f"Source={result['intelligence_source']}"
         )
 
+    # --------------------------------------------------------
+    # FINAL IOC LOG
+    # --------------------------------------------------------
+
     logger.info(
-        f"IOC NODE | Final IOC analysis | "
+        f"IOC NODE | "
+        f"Final IOC analysis | "
         f"IP={ip} | "
         f"Source={result['intelligence_source']} | "
         f"malicious={result['is_malicious']} | "
@@ -225,8 +274,317 @@ def ioc_node(state):
     )
 
     logger.info(
-        f"IOC NODE | Final score breakdown="
-        f"{state['score_breakdown']}"
+        "IOC NODE | "
+        f"Final score breakdown={state['score_breakdown']}"
+    )
+
+    return state
+
+
+# ============================================================
+# ML FEATURE PREPARATION
+# ============================================================
+
+def _prepare_ml_features(network_flow: dict) -> dict:
+    """
+    Prepare network-flow data for the ML detector.
+
+    Supports:
+    1. Raw Zeek connection records
+    2. Already-extracted 70-feature ML vectors
+    """
+
+    if not network_flow:
+        raise ValueError("network_flow is required for ML detection")
+
+    expected_features = list(ml_detector.features)
+
+    # ---------------------------------------------------------
+    # CASE 1: Already-extracted 70-feature vector
+    # ---------------------------------------------------------
+    if all(feature in network_flow for feature in expected_features):
+
+        logger.info(
+            "ML FEATURES | Already-extracted feature vector detected | "
+            "features=%s",
+            len(expected_features),
+        )
+
+        return {
+            feature: network_flow.get(feature, 0)
+            for feature in expected_features
+        }
+
+    # ---------------------------------------------------------
+    # CASE 2: Raw Zeek record
+    # ---------------------------------------------------------
+    logger.info(
+        "ML FEATURES | Raw Zeek flow detected | "
+        "running ZeekFlowFeatureExtractor"
+    )
+
+    features = ZeekFlowFeatureExtractor.extract(network_flow)
+
+    if len(features) != len(expected_features):
+        raise ValueError(
+            f"ML feature contract violation: "
+            f"expected {len(expected_features)} features, "
+            f"got {len(features)}"
+        )
+
+    return features
+def ml_detection_node(state):
+    """
+    Run Random Forest network-flow threat detection.
+
+    Flow:
+
+        Raw Zeek Flow
+              ↓
+        Feature Extraction
+              ↓
+          70 Features
+              ↓
+        Cache Lookup
+           /      \
+        HIT       MISS
+         ↓          ↓
+      Result     Random Forest
+                    ↓
+                 Result
+                    ↓
+                 Cache
+                    ↓
+              Graph State
+
+    ML result:
+
+        ATTACK
+        BENIGN
+
+    Result source:
+
+        MODEL
+        CACHE
+        UNAVAILABLE
+        ERROR
+    """
+
+    logger.info(
+        "ML NODE | Starting ML threat detection"
+    )
+
+    # ========================================================
+    # GET NETWORK FLOW
+    # ========================================================
+
+    network_flow = state.get("network_flow")
+
+    if not network_flow:
+
+        logger.warning(
+            "ML NODE | No network flow available"
+        )
+
+        state["ml_prediction"] = None
+        state["ml_attack_probability"] = 0.0
+        state["ml_confidence"] = 0.0
+        state["ml_model_version"] = None
+        state["ml_result_source"] = "UNAVAILABLE"
+
+        return state
+
+    # ========================================================
+    # CONVERT ZEEK FLOW → 70 FEATURES
+    # ========================================================
+
+    try:
+
+        ml_features = _prepare_ml_features(
+            network_flow
+        )
+
+    except Exception as exc:
+
+        logger.exception(
+            "ML NODE | Feature preparation failed"
+        )
+
+        state["ml_prediction"] = None
+        state["ml_attack_probability"] = 0.0
+        state["ml_confidence"] = 0.0
+        state["ml_model_version"] = None
+        state["ml_result_source"] = "ERROR"
+        state["ml_error"] = str(exc)
+
+        return state
+
+    # ========================================================
+    # CACHE
+    # ========================================================
+
+    logger.info(
+        "ML NODE | Checking prediction cache"
+    )
+
+    cached_result = MLCache.get(
+        ml_features
+    )
+
+    # ========================================================
+    # CACHE HIT
+    # ========================================================
+
+    if cached_result is not None:
+
+        logger.info(
+            "ML NODE | "
+            "CACHE HIT | "
+            "Skipping ML model inference"
+        )
+
+        state["ml_prediction"] = (
+            cached_result["prediction"]
+        )
+
+        state["ml_attack_probability"] = (
+            cached_result["attack_probability"]
+        )
+
+        state["ml_confidence"] = (
+            cached_result["confidence"]
+        )
+
+        state["ml_model_version"] = (
+            cached_result["model_version"]
+        )
+
+        state["ml_result_source"] = "CACHE"
+
+        logger.info(
+            f"ML NODE | "
+            f"Cached prediction="
+            f"{state['ml_prediction']}"
+        )
+
+        return state
+
+    # ========================================================
+    # CACHE MISS
+    # ========================================================
+
+    logger.info(
+        "ML NODE | "
+        "CACHE MISS | "
+        "Running Random Forest inference"
+    )
+
+    # ========================================================
+    # RUN MODEL
+    # ========================================================
+
+    try:
+
+        prediction_result = ml_detector.predict(
+            ml_features
+        )
+
+    except Exception as exc:
+
+        logger.exception(
+            "ML NODE | ML inference failed"
+        )
+
+        state["ml_prediction"] = None
+        state["ml_attack_probability"] = 0.0
+        state["ml_confidence"] = 0.0
+        state["ml_model_version"] = None
+        state["ml_result_source"] = "ERROR"
+        state["ml_error"] = str(exc)
+
+        return state
+
+    # ========================================================
+    # EXTRACT RESULT
+    # ========================================================
+
+    prediction = prediction_result[
+        "prediction"
+    ]
+
+    attack_probability = prediction_result[
+        "attack_probability"
+    ]
+
+    confidence = prediction_result[
+        "confidence"
+    ]
+
+    model_version = prediction_result[
+        "model_version"
+    ]
+
+    # ========================================================
+    # STORE ML RESULT
+    # ========================================================
+
+    state["ml_prediction"] = prediction
+
+    state["ml_attack_probability"] = (
+        attack_probability
+    )
+
+    state["ml_confidence"] = confidence
+
+    state["ml_model_version"] = (
+        model_version
+    )
+
+    state["ml_result_source"] = "MODEL"
+
+    # ========================================================
+    # CACHE RESULT
+    # ========================================================
+
+    MLCache.set(
+        ml_features,
+        {
+            "prediction": prediction,
+            "attack_probability": attack_probability,
+            "confidence": confidence,
+            "model_version": model_version,
+        }
+    )
+
+    # ========================================================
+    # LOG RESULT
+    # ========================================================
+
+    if prediction == "ATTACK":
+
+        logger.warning(
+            "ML NODE | "
+            "!!! ATTACK DETECTED BY RANDOM FOREST !!! | "
+            f"probability={attack_probability:.4f} | "
+            f"confidence={confidence:.4f} | "
+            f"model_version={model_version}"
+        )
+
+    else:
+
+        logger.info(
+            f"ML NODE | "
+            f"Prediction={prediction} | "
+            f"attack_probability="
+            f"{attack_probability:.4f} | "
+            f"confidence="
+            f"{confidence:.4f}"
+        )
+
+    logger.info(
+        f"ML NODE | "
+        f"Result source=MODEL | "
+        f"Model version={model_version}"
     )
 
     return state
@@ -235,33 +593,155 @@ def ioc_node(state):
 # ============================================================
 # RISK NODE
 # ============================================================
-#
-# Converts the final threat score into a severity level.
-#
-# Example:
-#
-#     80+ -> CRITICAL
-#     60+ -> HIGH
-#     30+ -> MEDIUM
-#     <30 -> LOW
-# ============================================================
 
 def risk_node(state):
+    """
+    Combine:
+
+        Rule-based evidence
+        +
+        IOC intelligence
+        +
+        ML evidence
+
+    into the final Sentinel risk decision.
+    """
 
     logger.info(
-        f"RISK NODE | Classifying severity | "
-        f"score={state['score']}"
+        "RISK NODE | "
+        f"Starting risk fusion | "
+        f"base_score={state['score']}"
     )
 
-    # Ask RiskAgent to classify the final score.
-    severity = RiskAgent.classify(
-        state["score"]
+    ml_prediction = state.get(
+        "ml_prediction"
     )
+
+    ml_attack_probability = state.get(
+        "ml_attack_probability",
+        0.0
+    )
+
+    ml_confidence = state.get(
+        "ml_confidence",
+        0.0
+    )
+
+    malicious_ip = state.get(
+        "malicious_ip",
+        False
+    )
+
+    abuse_score = state.get(
+        "abuse_score",
+        0
+    )
+
+    # ========================================================
+    # RUN RISK AGENT
+    # ========================================================
+
+    severity = RiskAgent.classify(
+
+        score=state["score"],
+
+        malicious_ip=malicious_ip,
+
+        abuse_score=abuse_score,
+
+        ml_prediction=ml_prediction,
+
+        ml_attack_probability=(
+            ml_attack_probability
+        ),
+
+        ml_confidence=(
+            ml_confidence
+        ),
+    )
+
+    # ========================================================
+    # RECORD ML CONTRIBUTION
+    # ========================================================
+
+    if (
+        ml_prediction == "ATTACK"
+        and ml_attack_probability >= 0.80
+        and ml_confidence >= 0.80
+    ):
+
+        state["score_breakdown"][
+            "ml_detection"
+        ] = 30
+
+        logger.warning(
+            "RISK NODE | "
+            "High-confidence ML ATTACK contribution=30"
+        )
+
+    elif (
+        ml_prediction == "ATTACK"
+        and ml_attack_probability >= 0.60
+    ):
+
+        state["score_breakdown"][
+            "ml_detection"
+        ] = 15
+
+        logger.warning(
+            "RISK NODE | "
+            "Moderate ML ATTACK contribution=15"
+        )
+
+    else:
+
+        state["score_breakdown"][
+            "ml_detection"
+        ] = 0
+
+    # ========================================================
+    # IMPORTANT
+    #
+    # RiskAgent.classify() already calculates the final
+    # severity using the ML contribution.
+    #
+    # We also expose the contribution in the breakdown.
+    # ========================================================
+
+    # Recalculate the visible final score so the analyst
+    # view reflects the actual evidence fusion.
+
+    ml_contribution = state[
+        "score_breakdown"
+    ].get(
+        "ml_detection",
+        0
+    )
+
+    # Base score already contains IOC contribution.
+    #
+    # Add only the ML contribution here.
+
+    state["score"] = (
+        state["score"] + ml_contribution
+    )
+
+    # --------------------------------------------------------
+    # Prevent double-counting when RiskAgent already received
+    # the original score.
+    # --------------------------------------------------------
 
     state["severity"] = severity
 
     logger.info(
-        f"RISK NODE | Severity={severity}"
+        f"RISK NODE | "
+        f"Final score={state['score']} | "
+        f"Severity={severity}"
+    )
+
+    logger.info(
+        "RISK NODE | "
+        f"Score breakdown={state['score_breakdown']}"
     )
 
     return state
@@ -270,259 +750,266 @@ def risk_node(state):
 # ============================================================
 # RECOMMENDATION NODE
 # ============================================================
-#
-# This node performs three major responsibilities:
-#
-#     1. Generate deterministic recommendation
-#     2. Generate LLM explanation when needed
-#     3. Send the security alert email
-#
-# IMPORTANT:
-#
-# Phi-4-mini does NOT determine:
-#
-#     - threat score
-#     - severity
-#     - recommendation
-#
-# Those decisions come from our deterministic security logic.
-#
-# Phi-4-mini only explains the already-determined result.
-# ============================================================
 
 def recommendation_node(state):
+    """
+    Generate the final security recommendation.
+
+    LOW / MEDIUM
+        ↓
+    Deterministic recommendation
+
+    HIGH / CRITICAL
+        ↓
+    LLM explanation
+        ↓
+    Security notification
+    """
+
+    severity = state["severity"]
 
     logger.info(
         f"RECOMMENDATION NODE | "
         f"Generating recommendation | "
-        f"severity={state['severity']}"
+        f"severity={severity}"
     )
 
     # ========================================================
-    # 1. GENERATE DETERMINISTIC RECOMMENDATION
-    # ========================================================
-    #
-    # RecommendationAgent decides what action should be taken
-    # based on the severity.
-    #
-    # Example:
-    #
-    # CRITICAL
-    #     -> Immediately isolate affected system.
-    #
-    # LOW
-    #     -> Monitor the activity.
+    # DETERMINISTIC RECOMMENDATION
     # ========================================================
 
-    recommendation = RecommendationAgent.recommend(
-        state["severity"]
+    recommendation = (
+        RecommendationAgent.recommend(
+            severity
+        )
     )
 
     state["recommendation"] = recommendation
 
     # ========================================================
-    # 2. CURRENT ATTACK CLASSIFICATION
-    # ========================================================
-    #
-    # This is still a PoC value.
-    #
-    # Later, the ML layer can determine the attack type.
+    # ML ATTACK / BENIGN RESULT
     # ========================================================
 
-    state["attack"] = "Brute Force"
-
-    state["confidence"] = 0.85
-
-    logger.info(
-        f"RECOMMENDATION NODE | "
-        f"Recommendation={recommendation}"
+    ml_prediction = state.get(
+        "ml_prediction"
     )
 
+    ml_attack_probability = state.get(
+        "ml_attack_probability",
+        0.0
+    )
+
+    ml_confidence = state.get(
+        "ml_confidence",
+        0.0
+    )
 
     # ========================================================
-    # 3. SELECTIVE LLM INVOCATION
-    # ========================================================
-    #
-    # THIS IS THE NEW OPTIMIZATION.
-    #
-    # We do not need Phi-4-mini for every event.
-    #
-    # LOW-risk events already have a straightforward
-    # deterministic result:
-    #
-    #     LOW
-    #       ->
-    #     Monitor the activity.
-    #
-    # Therefore we skip LLM inference for LOW.
-    #
-    # MEDIUM / HIGH / CRITICAL events receive an AI-generated
-    # explanation because these incidents are more valuable
-    # for a SOC analyst to understand.
+    # ML IS BINARY
     # ========================================================
 
-    severity = state["severity"]
+    if ml_prediction == "ATTACK":
 
-    if severity == "LOW":
+        state["attack"] = "ATTACK"
+
+        state["confidence"] = (
+            ml_confidence
+        )
+
+        logger.warning(
+            "RECOMMENDATION NODE | "
+            "!!! RANDOM FOREST CLASSIFIED FLOW AS ATTACK !!! | "
+            f"probability="
+            f"{ml_attack_probability:.4f} | "
+            f"confidence="
+            f"{ml_confidence:.4f}"
+        )
+
+    elif ml_prediction == "BENIGN":
+
+        state["attack"] = "BENIGN"
+
+        state["confidence"] = (
+            ml_confidence
+        )
 
         logger.info(
             "RECOMMENDATION NODE | "
-            "LOW severity detected | "
-            "Skipping LLM explanation"
-        )
-
-        # Store a simple explanation so that:
-        #
-        # 1. GraphState remains complete
-        # 2. NotificationService can still send the email
-        #
-        state["llm_explanation"] = (
-            "The security event was classified as LOW risk "
-            "based on the available security indicators. "
-            "No immediate action is required beyond monitoring."
+            "Random Forest classified flow as BENIGN | "
+            f"probability="
+            f"{ml_attack_probability:.4f} | "
+            f"confidence="
+            f"{ml_confidence:.4f}"
         )
 
     else:
 
-        logger.info(
+        state["attack"] = "UNKNOWN"
+
+        state["confidence"] = 0.0
+
+        logger.warning(
             "RECOMMENDATION NODE | "
-            f"{severity} severity detected | "
-            "Generating LLM security explanation"
+            "ML result unavailable"
         )
 
-        # ----------------------------------------------------
-        # Create the LLM service.
-        # ----------------------------------------------------
+    # ========================================================
+    # LOW / MEDIUM
+    # ========================================================
 
-        llm_service = LLMService()
-
-        ip = state["log"].source_ip
-
-        # ----------------------------------------------------
-        # Ask Phi-4-mini to explain the security incident.
-        #
-        # The LLM receives facts already determined by Sentinel.
-        # It does not make the security decision itself.
-        # ----------------------------------------------------
-
-        llm_explanation = (
-            llm_service.generate_security_explanation(
-
-                ip=ip,
-
-                score=state["score"],
-
-                severity=state["severity"],
-
-                attack=state["attack"],
-
-                confidence=state["confidence"],
-
-                recommendation=state["recommendation"],
-
-                malicious_ip=state["malicious_ip"],
-
-                abuse_score=state["abuse_score"],
-
-                country=state["country"],
-
-                isp=state["isp"],
-
-                intelligence_source=state[
-                    "intelligence_source"
-                ],
-            )
-        )
-
-        # ----------------------------------------------------
-        # Store the generated explanation in GraphState.
-        # ----------------------------------------------------
-
-        state["llm_explanation"] = llm_explanation
+    if severity not in (
+        "HIGH",
+        "CRITICAL",
+    ):
 
         logger.info(
-            "RECOMMENDATION NODE | "
-            "LLM explanation generated successfully"
+            f"RECOMMENDATION NODE | "
+            f"{severity} severity | "
+            f"Skipping LLM explanation"
         )
 
+        state["llm_explanation"] = (
+            "LLM explanation not required "
+            "for this severity level."
+        )
+
+        return _send_security_notification(
+            state
+        )
 
     # ========================================================
-    # 4. SEND SECURITY ALERT EMAIL
-    # ========================================================
-    #
-    # We send the alert regardless of whether the LLM was
-    # invoked.
-    #
-    # This means:
-    #
-    # LOW:
-    #     Deterministic explanation -> Email
-    #
-    # MEDIUM/HIGH/CRITICAL:
-    #     Phi-4-mini explanation -> Email
-    #
+    # HIGH / CRITICAL
     # ========================================================
 
-    notification_service = NotificationService()
+    logger.warning(
+        "RECOMMENDATION NODE | "
+        f"{severity} severity detected | "
+        "Generating LLM security explanation"
+    )
 
     ip = state["log"].source_ip
 
-    notification_result = (
-        notification_service.send_alert(
+    llm_service = LLMService()
 
-            # Source IP involved in the event.
+    # ========================================================
+    # LLM EXPLANATION
+    # ========================================================
+
+    llm_explanation = (
+        llm_service.generate_security_explanation(
+
             ip=ip,
 
-            # IOC information.
+            score=state["score"],
+
+            severity=state["severity"],
+
+            attack=state["attack"],
+
+            confidence=state["confidence"],
+
+            recommendation=state["recommendation"],
+
             malicious_ip=state["malicious_ip"],
 
             abuse_score=state["abuse_score"],
 
-            # Geographic information.
             country=state["country"],
 
-            # ISP information.
             isp=state["isp"],
 
-            # Intelligence source.
+            intelligence_source=(
+                state["intelligence_source"]
+            ),
+        )
+    )
+
+    state["llm_explanation"] = (
+        llm_explanation
+    )
+
+    logger.info(
+        "RECOMMENDATION NODE | "
+        "LLM explanation generated successfully"
+    )
+
+    # ========================================================
+    # SEND SECURITY ALERT
+    # ========================================================
+
+    return _send_security_notification(
+        state
+    )
+
+
+# ============================================================
+# SECURITY NOTIFICATION
+# ============================================================
+
+def _send_security_notification(state):
+    """
+    Send the final security alert email.
+    """
+
+    ip = state["log"].source_ip
+
+    notification_service = (
+        NotificationService()
+    )
+
+    notification_result = (
+        notification_service.send_alert(
+
+            ip=ip,
+
+            malicious_ip=state[
+                "malicious_ip"
+            ],
+
+            abuse_score=state[
+                "abuse_score"
+            ],
+
+            country=state[
+                "country"
+            ],
+
+            isp=state[
+                "isp"
+            ],
+
             intelligence_source=state[
                 "intelligence_source"
             ],
 
-            # Final Sentinel score.
-            score=state["score"],
+            score=state[
+                "score"
+            ],
 
-            # Risk classification.
-            severity=state["severity"],
+            severity=state[
+                "severity"
+            ],
 
-            # Attack classification.
-            attack=state["attack"],
+            attack=state[
+                "attack"
+            ],
 
-            # Confidence.
-            confidence=state["confidence"],
+            confidence=state[
+                "confidence"
+            ],
 
-            # Recommended action.
             recommendation=state[
                 "recommendation"
             ],
 
-            # Either Phi-4-mini explanation or the
-            # deterministic LOW-risk explanation.
             llm_explanation=state[
                 "llm_explanation"
             ],
         )
     )
 
-    # --------------------------------------------------------
-    # Log the Brevo message ID.
-    #
-    # This confirms that the email request was accepted
-    # by Brevo.
-    # --------------------------------------------------------
-
     logger.info(
-        f"RECOMMENDATION NODE | "
+        "RECOMMENDATION NODE | "
         f"Security alert sent | "
         f"message_id="
         f"{notification_result.get('messageId')}"

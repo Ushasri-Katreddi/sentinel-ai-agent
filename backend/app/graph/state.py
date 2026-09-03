@@ -1,56 +1,52 @@
+"""
+Sentinel AI - Graph State
+
+GraphState is the shared memory passed between
+LangGraph nodes.
+
+Every node can read information from this state
+and add its own results.
+"""
+
 from typing import TypedDict
 
 
-class GraphState(TypedDict):
+class GraphState(TypedDict, total=False):
 
-    # ============================================================
+    # ========================================================
     # ORIGINAL SECURITY LOG
-    # ============================================================
-    # The raw security event received by Sentinel AI.
-    # ============================================================
+    # ========================================================
 
     log: object
 
 
-    # ============================================================
-    # SUPERVISOR DECISION
-    # ============================================================
-    #
-    # The Supervisor decides which workflow should be followed.
-    #
-    # FULL_ANALYSIS:
-    #     Threat -> IOC -> Risk -> Recommendation
-    #
-    # THREAT_ONLY:
-    #     Threat -> Risk -> Recommendation
-    #
-    # ============================================================
+    # ========================================================
+    # NETWORK FLOW
+    # ========================================================
 
+    network_flow: dict
+
+
+    # ========================================================
+    # SUPERVISOR
+    # ========================================================
+
+    workflow_decision: str
     next_step: str
 
 
-    # ============================================================
+    # ========================================================
     # THREAT SCORING
-    # ============================================================
+    # ========================================================
 
     score: int
-
-    # Explains how the score was calculated.
-    #
-    # Example:
-    #
-    # {
-    #     "failed_login_attempts": 40,
-    #     "admin_account": 20
-    # }
-    #
 
     score_breakdown: dict
 
 
-    # ============================================================
-    # IOC / THREAT INTELLIGENCE
-    # ============================================================
+    # ========================================================
+    # IOC INTELLIGENCE
+    # ========================================================
 
     malicious_ip: bool
 
@@ -63,38 +59,63 @@ class GraphState(TypedDict):
     intelligence_source: str
 
 
-    # ============================================================
+    # ========================================================
+    # ML DETECTION
+    # ========================================================
+
+    ml_prediction: str | None
+
+    ml_attack_probability: float
+
+    ml_confidence: float
+
+    ml_model_version: str | None
+
+    # MODEL or CACHE or ERROR or UNAVAILABLE
+    ml_result_source: str
+
+    # Error message when ML fails.
+    ml_error: str | None
+
+
+    # ========================================================
     # RISK CLASSIFICATION
-    # ============================================================
+    # ========================================================
 
     severity: str
 
 
-    # ============================================================
+    # ========================================================
     # ATTACK ANALYSIS
-    # ============================================================
+    # ========================================================
 
     attack: str
 
     confidence: float
 
 
-    # ============================================================
-    # SECURITY RECOMMENDATION
-    # ============================================================
+    # ========================================================
+    # RECOMMENDATION
+    # ========================================================
 
     recommendation: str
 
 
-    # ============================================================
-    # LLM-GENERATED EXPLANATION
-    # ============================================================
-    #
-    # Phi-4-mini explains the security decision in
-    # human-readable language.
-    #
-    # The LLM does NOT determine the security score.
-    #
-    # ============================================================
+    # ========================================================
+    # LLM EXPLANATION
+    # ========================================================
 
     llm_explanation: str
+
+    # SUCCESS / ERROR / SKIPPED
+    llm_status: str
+
+    # Optional LLM error for observability/debugging.
+    llm_error: str | None
+
+
+    # ========================================================
+    # NEXT STEP
+    # ========================================================
+
+    next_step: str

@@ -216,3 +216,10 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local training artifacts and unrelated demo materials
+/datasets/ml/
+/backend/ml/models/*.joblib
+/backend/dataset_report.txt
+/agentic-graphrag-hackathon/
+/sentinel-ai-concept-demo.mp4

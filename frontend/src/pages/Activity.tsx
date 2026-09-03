@@ -1,200 +1,319 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Activity as ActivityIcon,
-  ShieldAlert,
-  Database,
-  Brain,
-  CheckCircle,
   AlertTriangle,
+  Clock,
+  Database,
+  Shield,
+  ShieldAlert,
+  Activity as ActivityIcon,
+  RefreshCw,
 } from "lucide-react";
 
 import { getThreats } from "../services/threatService";
 import type { Threat } from "../types/threat";
 
+
+// ============================================================
+// ACTIVITY ITEM
+// ============================================================
+
 interface ActivityItem {
   id: string;
-  time: string;
+  threatId: number;
+  type: "threat" | "ioc" | "risk" | "recommendation";
   title: string;
   description: string;
-  type: "threat" | "ioc" | "risk" | "recommendation";
+  timestamp: string;
   severity: string;
 }
 
-function Activity() {
+
+// ============================================================
+// HELPERS
+// ============================================================
+
+function formatDetectionTime(threat: Threat): string {
+  const detectionTimestamp = threat.detected_at || threat.timestamp;
+
+  if (!detectionTimestamp) {
+    return "Unknown time";
+  }
+
+  const date = new Date(detectionTimestamp);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Unknown time";
+  }
+
+  return date.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+
+// ============================================================
+// ACTIVITY PAGE
+// ============================================================
+
+export default function Activity() {
   const [threats, setThreats] = useState<Threat[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
 
-  useEffect(() => {
-    const loadActivity = async () => {
-      try {
-        setLoading(true);
 
-        const data = await getThreats();
+  // ==========================================================
+  // LOAD THREATS
+  // ==========================================================
 
-        setThreats(data);
-      } catch (err) {
-        console.error(err);
-        setError("Unable to load security activity.");
-      } finally {
-        setLoading(false);
-      }
-    };
+  const loadThreats = useCallback(async () => {
+    try {
+      const data = await getThreats();
 
-    loadActivity();
+      setThreats(data);
+    } catch (error) {
+      console.error(
+        "ACTIVITY | Failed to load threats:",
+        error
+      );
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  const activities = useMemo<ActivityItem[]>(() => {
-    const result: ActivityItem[] = [];
 
-    threats.forEach((threat) => {
-      const timestamp = threat.timestamp
-        ? new Date(threat.timestamp).toLocaleTimeString()
-        : "--:--:--";
+  // ==========================================================
+  // INITIAL LOAD
+  // ==========================================================
 
-      // Threat detection
-      result.push({
-        id: `${threat.id}-threat`,
-        time: timestamp,
-        title: "Threat detected",
-        description: `${threat.attack || "Unknown attack"} detected from ${threat.source_ip}`,
-        type: "threat",
-        severity: threat.severity || "UNKNOWN",
-      });
+  useEffect(() => {
+    loadThreats();
+  }, [loadThreats]);
 
-      // IOC lookup
-      result.push({
-        id: `${threat.id}-ioc`,
-        time: timestamp,
-        title: "IOC lookup completed",
-        description: `${threat.intelligence_source || "Unknown source"} checked ${threat.source_ip}`,
-        type: "ioc",
-        severity: threat.severity || "UNKNOWN",
-      });
 
-      // Risk assessment
-      result.push({
-        id: `${threat.id}-risk`,
-        time: timestamp,
-        title: "Risk assessment completed",
-        description: `Threat score calculated: ${threat.score}`,
-        type: "risk",
-        severity: threat.severity || "UNKNOWN",
-      });
+  // ==========================================================
+  // AUTO REFRESH
+  // ==========================================================
 
-      // Recommendation
-      result.push({
-        id: `${threat.id}-recommendation`,
-        time: timestamp,
-        title: "Recommendation generated",
-        description:
-          threat.recommendation ||
-          "No recommendation available.",
-        type: "recommendation",
-        severity: threat.severity || "UNKNOWN",
-      });
-    });
+  useEffect(() => {
+    const interval = setInterval(() => {
+      loadThreats();
+    }, 5000);
 
-    return result.reverse();
-  }, [threats]);
+    return () => {
+      clearInterval(interval);
+    };
+  }, [loadThreats]);
 
-  const getActivityIcon = (type: ActivityItem["type"]) => {
-    switch (type) {
-      case "threat":
-        return <ShieldAlert size={19} />;
 
-      case "ioc":
-        return <Database size={19} />;
+  // ==========================================================
+  // MANUAL REFRESH
+  // ==========================================================
 
-      case "risk":
-        return <AlertTriangle size={19} />;
+  const handleRefresh = async () => {
+    setRefreshing(true);
 
-      case "recommendation":
-        return <Brain size={19} />;
-
-      default:
-        return <ActivityIcon size={19} />;
-    }
+    await loadThreats();
   };
+
+
+  // ==========================================================
+  // BUILD ACTIVITY TIMELINE
+  // ==========================================================
+
+  const activities: ActivityItem[] = threats.flatMap(
+    (threat) => {
+      const detectionTime = formatDetectionTime(threat);
+
+      return [
+        {
+          id: `${threat.id}-threat`,
+          threatId: threat.id,
+          type: "threat",
+          title: "Threat Detected",
+          description:
+            `${threat.attack} detected from ${threat.source_ip}`,
+          timestamp: detectionTime,
+          severity: threat.severity,
+        },
+
+        {
+          id: `${threat.id}-ioc`,
+          threatId: threat.id,
+          type: "ioc",
+          title: "IOC Intelligence",
+          description:
+            threat.malicious_ip
+              ? `Malicious IP identified. Source: ${
+                  threat.intelligence_source || "Unknown"
+                }`
+              : "IP reputation check completed",
+          timestamp: detectionTime,
+          severity: threat.severity,
+        },
+
+        {
+          id: `${threat.id}-risk`,
+          threatId: threat.id,
+          type: "risk",
+          title: "Risk Assessment",
+          description:
+            `Threat score calculated: ${threat.score}`,
+          timestamp: detectionTime,
+          severity: threat.severity,
+        },
+
+        {
+          id: `${threat.id}-recommendation`,
+          threatId: threat.id,
+          type: "recommendation",
+          title: "Recommendation Generated",
+          description:
+            threat.recommendation,
+          timestamp: detectionTime,
+          severity: threat.severity,
+        },
+      ];
+    }
+  );
+
+
+  // ==========================================================
+  // SUMMARY
+  // ==========================================================
+
+  const totalThreats = threats.length;
+
+  const criticalThreats = threats.filter(
+    (threat) =>
+      threat.severity?.toUpperCase() === "CRITICAL"
+  ).length;
+
+  const highThreats = threats.filter(
+    (threat) =>
+      threat.severity?.toUpperCase() === "HIGH"
+  ).length;
+
+  const mlAttacks = threats.filter(
+    (threat) =>
+      threat.ml_prediction?.toUpperCase() === "ATTACK"
+  ).length;
+
+
+  // ==========================================================
+  // LOADING
+  // ==========================================================
 
   if (loading) {
     return (
-      <div className="page">
-        <div className="loading-state">
+      <div className="activity-page">
+        <div className="activity-loading">
           Loading security activity...
         </div>
       </div>
     );
   }
 
-  if (error) {
-    return (
-      <div className="page">
-        <div className="dashboard-error">
-          {error}
-        </div>
-      </div>
-    );
-  }
+
+  // ==========================================================
+  // UI
+  // ==========================================================
 
   return (
-    <div className="page">
+    <div className="activity-page">
 
-      {/* HEADER */}
+      {/* ======================================================
+          HEADER
+      ====================================================== */}
 
-      <div className="page-header">
+      <div className="activity-header">
 
         <div>
           <h1>Security Activity</h1>
 
           <p>
-            Real-time Sentinel AI analysis activity
+            Real-time Sentinel threat detection activity
           </p>
         </div>
 
-        <div className="activity-status">
-          <span className="status-dot" />
-          Agent System Active
-        </div>
+
+        <button
+          className="refresh-button"
+          onClick={handleRefresh}
+          disabled={refreshing}
+        >
+          <RefreshCw
+            size={16}
+            className={
+              refreshing
+                ? "refresh-icon spinning"
+                : "refresh-icon"
+            }
+          />
+
+          {refreshing
+            ? "Refreshing..."
+            : "Refresh"}
+        </button>
 
       </div>
 
 
-      {/* ACTIVITY SUMMARY */}
+      {/* ======================================================
+          SUMMARY CARDS
+      ====================================================== */}
 
       <div className="activity-summary">
 
-        <div className="activity-summary-card">
+        <div className="summary-card">
 
-          <ActivityIcon size={22} />
+          <ActivityIcon size={20} />
 
           <div>
-            <span>Events Processed</span>
-            <strong>{threats.length}</strong>
+            <span>Total Threats</span>
+            <strong>{totalThreats}</strong>
           </div>
 
         </div>
 
 
-        <div className="activity-summary-card">
+        <div className="summary-card">
 
-          <CheckCircle size={22} />
+          <ShieldAlert size={20} />
 
           <div>
-            <span>Analysis Steps</span>
-            <strong>{activities.length}</strong>
+            <span>Critical</span>
+            <strong>{criticalThreats}</strong>
           </div>
 
         </div>
 
 
-        <div className="activity-summary-card">
+        <div className="summary-card">
 
-          <ShieldAlert size={22} />
+          <AlertTriangle size={20} />
 
           <div>
-            <span>Threat Events</span>
-            <strong>{threats.length}</strong>
+            <span>High</span>
+            <strong>{highThreats}</strong>
+          </div>
+
+        </div>
+
+
+        <div className="summary-card">
+
+          <Shield size={20} />
+
+          <div>
+            <span>ML Attacks</span>
+            <strong>{mlAttacks}</strong>
           </div>
 
         </div>
@@ -202,82 +321,109 @@ function Activity() {
       </div>
 
 
-      {/* ACTIVITY TIMELINE */}
+      {/* ======================================================
+          TIMELINE
+      ====================================================== */}
 
-      <div className="activity-card">
+      <div className="activity-container">
 
-        <div className="activity-card-header">
+        <div className="activity-container-header">
 
           <div>
-            <h2>Agent Activity</h2>
+            <h2>Detection Timeline</h2>
 
             <p>
-              Security analysis events processed by Sentinel AI
+              Activity is automatically refreshed every 5 seconds
             </p>
           </div>
 
-          <ActivityIcon size={24} />
+          <Clock size={20} />
 
         </div>
 
 
-        <div className="activity-timeline">
+        {activities.length === 0 ? (
 
-          {activities.map((activity) => (
+          <div className="activity-empty">
 
-            <div
-              className="activity-item"
-              key={activity.id}
-            >
+            <Database size={32} />
 
-              <div className="activity-line">
+            <h3>No security activity yet</h3>
 
-                <div
-                  className={`activity-icon activity-${activity.type}`}
-                >
-                  {getActivityIcon(activity.type)}
+            <p>
+              Threat detections will appear here when
+              Sentinel processes security events.
+            </p>
+
+          </div>
+
+        ) : (
+
+          <div className="activity-timeline">
+
+            {activities.map((activity) => (
+
+              <div
+                key={activity.id}
+                className={`activity-item severity-${activity.severity?.toLowerCase()}`}
+              >
+
+                <div className="activity-icon">
+
+                  {activity.type === "threat" && (
+                    <ShieldAlert size={18} />
+                  )}
+
+                  {activity.type === "ioc" && (
+                    <Database size={18} />
+                  )}
+
+                  {activity.type === "risk" && (
+                    <AlertTriangle size={18} />
+                  )}
+
+                  {activity.type === "recommendation" && (
+                    <Shield size={18} />
+                  )}
+
                 </div>
 
-              </div>
 
+                <div className="activity-content">
 
-              <div className="activity-content">
+                  <div className="activity-title-row">
 
-                <div className="activity-top">
-
-                  <div>
-                    <h3>{activity.title}</h3>
+                    <h3>
+                      {activity.title}
+                    </h3>
 
                     <span className="activity-time">
-                      {activity.time}
+                      {activity.timestamp}
                     </span>
+
                   </div>
 
-                  <span
-                    className={`severity-badge ${activity.severity.toLowerCase()}`}
-                  >
-                    {activity.severity}
+
+                  <p>
+                    {activity.description}
+                  </p>
+
+                  <span className="activity-threat-id">
+                    Threat ID: #{activity.threatId}
                   </span>
 
                 </div>
 
-
-                <p>
-                  {activity.description}
-                </p>
-
               </div>
 
-            </div>
+            ))}
 
-          ))}
+          </div>
 
-        </div>
+        )}
 
       </div>
 
     </div>
   );
 }
-
-export default Activity;

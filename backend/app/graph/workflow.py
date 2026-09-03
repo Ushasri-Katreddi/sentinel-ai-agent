@@ -1,6 +1,53 @@
-from langgraph.graph import StateGraph, START, END
+"""
+Sentinel AI - LangGraph Workflow
+
+This file defines the order in which Sentinel's
+security-analysis nodes execute.
+
+Current workflow:
+
+    START
+      ↓
+    Supervisor
+      ↓
+    Threat
+      ↓
+    IOC
+      ↓
+    ML Detection
+      ↓
+    Risk
+      ↓
+    Recommendation
+      ↓
+    END
+
+The ML node provides additional evidence to the
+Risk stage. It does NOT independently decide the
+final severity.
+"""
+
+# ============================================================
+# IMPORT LANGGRAPH
+# ============================================================
+
+from langgraph.graph import (
+    StateGraph,
+    START,
+    END,
+)
+
+
+# ============================================================
+# IMPORT SHARED STATE
+# ============================================================
 
 from app.graph.state import GraphState
+
+
+# ============================================================
+# IMPORT GRAPH NODES
+# ============================================================
 
 from app.graph.nodes import (
     supervisor_node,
@@ -12,23 +59,25 @@ from app.graph.nodes import (
 
 
 # ============================================================
-# CREATE THE LANGGRAPH STATE GRAPH
-# ============================================================
-#
-# GraphState defines the information that flows between
-# our nodes.
-#
+# IMPORT ML NODE
 # ============================================================
 
-builder = StateGraph(GraphState)
+from app.graph.ml_node import (
+    ml_detection_node,
+)
 
 
 # ============================================================
-# ADD NODES
+# CREATE GRAPH BUILDER
 # ============================================================
-#
-# Each node represents one responsibility in Sentinel.
-#
+
+builder = StateGraph(
+    GraphState
+)
+
+
+# ============================================================
+# ADD SUPERVISOR NODE
 # ============================================================
 
 builder.add_node(
@@ -36,20 +85,50 @@ builder.add_node(
     supervisor_node
 )
 
+
+# ============================================================
+# ADD THREAT NODE
+# ============================================================
+
 builder.add_node(
     "Threat",
     threat_node
 )
+
+
+# ============================================================
+# ADD IOC NODE
+# ============================================================
 
 builder.add_node(
     "IOC",
     ioc_node
 )
 
+
+# ============================================================
+# ADD ML DETECTION NODE
+# ============================================================
+
+builder.add_node(
+    "ML Detection",
+    ml_detection_node
+)
+
+
+# ============================================================
+# ADD RISK NODE
+# ============================================================
+
 builder.add_node(
     "Risk",
     risk_node
 )
+
+
+# ============================================================
+# ADD RECOMMENDATION NODE
+# ============================================================
 
 builder.add_node(
     "Recommendation",
@@ -58,12 +137,12 @@ builder.add_node(
 
 
 # ============================================================
-# START → SUPERVISOR
+# DEFINE WORKFLOW
 # ============================================================
-#
-# Every incoming security event starts at the Supervisor.
-#
-# ============================================================
+
+# ------------------------------------------------------------
+# Workflow starts with Supervisor.
+# ------------------------------------------------------------
 
 builder.add_edge(
     START,
@@ -71,129 +150,62 @@ builder.add_edge(
 )
 
 
-# ============================================================
-# SUPERVISOR → CONDITIONAL ROUTING
-# ============================================================
-#
-# Instead of always doing:
-#
-#     Supervisor → Threat → IOC → Risk
-#
-# the Supervisor now chooses the workflow.
-#
-# ============================================================
+# ------------------------------------------------------------
+# Supervisor delegates to Threat analysis.
+# ------------------------------------------------------------
 
-def supervisor_router(state):
-    """
-    Reads the decision made by SupervisorAgent and tells
-    LangGraph which node should execute next.
-    """
-
-    decision = state["next_step"]
-
-    # --------------------------------------------------------
-    # FULL_ANALYSIS:
-    #
-    # Suspicious event → perform Threat + IOC analysis.
-    # --------------------------------------------------------
-
-    if decision == "FULL_ANALYSIS":
-
-        return "Threat"
-
-    # --------------------------------------------------------
-    # THREAT_ONLY:
-    #
-    # Normal event → perform Threat analysis but skip IOC.
-    # --------------------------------------------------------
-
-    if decision == "THREAT_ONLY":
-
-        return "Threat"
-
-    # --------------------------------------------------------
-    # Safety fallback.
-    #
-    # If an unexpected value somehow appears, perform the
-    # complete analysis rather than silently skipping security
-    # checks.
-    # --------------------------------------------------------
-
-    return "Threat"
-
-
-builder.add_conditional_edges(
+builder.add_edge(
     "Supervisor",
-    supervisor_router,
-    {
-        "Threat": "Threat",
-    }
+    "Threat"
 )
 
 
-# ============================================================
-# THREAT → CONDITIONAL IOC / RISK
-# ============================================================
-#
-# Threat analysis always happens.
-#
-# After Threat:
-#
-# FULL_ANALYSIS
-#       ↓
-#     IOC
-#
-# THREAT_ONLY
-#       ↓
-#     Risk
-#
-# ============================================================
+# ------------------------------------------------------------
+# Threat analysis is followed by IOC intelligence.
+# ------------------------------------------------------------
 
-def threat_router(state):
-    """
-    Determines whether IOC analysis is required after the
-    Threat node has completed.
-    """
-
-    if state["next_step"] == "FULL_ANALYSIS":
-
-        return "IOC"
-
-    return "Risk"
-
-
-builder.add_conditional_edges(
+builder.add_edge(
     "Threat",
-    threat_router,
-    {
-        "IOC": "IOC",
-        "Risk": "Risk",
-    }
+    "IOC"
 )
 
 
-# ============================================================
-# IOC → RISK
-# ============================================================
+# ------------------------------------------------------------
+# IOC analysis is followed by ML detection.
 #
-# Once IOC analysis is completed, the combined security
-# evidence goes to RiskAgent.
+# The ML node will:
 #
-# ============================================================
+#     - run if network_flow exists
+#     - skip if network_flow is unavailable
+#
+# ------------------------------------------------------------
 
 builder.add_edge(
     "IOC",
+    "ML Detection"
+)
+
+
+# ------------------------------------------------------------
+# ML result is passed forward to Risk.
+#
+# Risk will eventually combine:
+#
+#     Threat score
+#     IOC intelligence
+#     ML evidence
+#
+# ------------------------------------------------------------
+
+builder.add_edge(
+    "ML Detection",
     "Risk"
 )
 
 
-# ============================================================
-# RISK → RECOMMENDATION
-# ============================================================
-#
-# RiskAgent classifies the final score.
-#
-# ============================================================
+# ------------------------------------------------------------
+# Risk classification is followed by recommendation.
+# ------------------------------------------------------------
 
 builder.add_edge(
     "Risk",
@@ -201,17 +213,9 @@ builder.add_edge(
 )
 
 
-# ============================================================
-# RECOMMENDATION → END
-# ============================================================
-#
-# Recommendation node also:
-#
-#     1. Generates recommendation
-#     2. Generates Phi-4-mini explanation
-#     3. Sends email
-#
-# ============================================================
+# ------------------------------------------------------------
+# Recommendation is the final node.
+# ------------------------------------------------------------
 
 builder.add_edge(
     "Recommendation",
@@ -221,11 +225,6 @@ builder.add_edge(
 
 # ============================================================
 # COMPILE GRAPH
-# ============================================================
-#
-# After compilation, "graph" is the executable LangGraph
-# workflow used by ThreatService.
-#
 # ============================================================
 
 graph = builder.compile()
