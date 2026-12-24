@@ -48,8 +48,8 @@ function ThreatSummary({ threats }: ThreatSummaryProps) {
     },
     {
       title: "Malicious IPs",
-      value: maliciousIPs,
-      description: "IOC detections",
+      value: import.meta.env.VITE_SYNTHETIC_DEMO === "true" ? "N/A" : maliciousIPs,
+      description: import.meta.env.VITE_SYNTHETIC_DEMO === "true" ? "Not checked" : "IOC detections",
       icon: ShieldAlert,
     },
     {

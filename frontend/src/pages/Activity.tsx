@@ -149,7 +149,9 @@ export default function Activity() {
           type: "ioc",
           title: "IOC Intelligence",
           description:
-            threat.malicious_ip
+            threat.intelligence_source === "NOT_CHECKED"
+              ? "IP reputation not checked"
+              : threat.malicious_ip
               ? `Malicious IP identified. Source: ${
                   threat.intelligence_source || "Unknown"
                 }`

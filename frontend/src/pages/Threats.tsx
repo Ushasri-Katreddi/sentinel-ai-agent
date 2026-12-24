@@ -200,7 +200,8 @@ function Threats() {
                             : "malicious-no"
                         }
                       >
-                        {threat.malicious_ip ? "YES" : "NO"}
+                        {threat.intelligence_source === "NOT_CHECKED"
+                          ? "N/A" : threat.malicious_ip ? "YES" : "NO"}
                       </span>
 
                     </td>

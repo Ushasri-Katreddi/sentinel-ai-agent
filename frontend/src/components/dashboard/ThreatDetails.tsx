@@ -121,7 +121,7 @@ function ThreatDetails({ threat, onClose }: ThreatDetailsProps) {
             <div className="assessment-card">
 
               <span>
-                Final Confidence
+                {import.meta.env.VITE_SYNTHETIC_DEMO === "true" ? "Rule heuristic" : "Final Confidence"}
               </span>
 
               <strong>
@@ -400,7 +400,7 @@ function ThreatDetails({ threat, onClose }: ThreatDetailsProps) {
                           : "malicious-no"
                       }
                     >
-                      {threat.malicious_ip
+                      {threat.intelligence_source === "NOT_CHECKED" ? "N/A" : threat.malicious_ip
                         ? "YES"
                         : "NO"}
                     </strong>
@@ -415,7 +415,7 @@ function ThreatDetails({ threat, onClose }: ThreatDetailsProps) {
                     </span>
 
                     <strong>
-                      {threat.abuse_score ?? "N/A"}
+                      {threat.intelligence_source === "NOT_CHECKED" ? "N/A" : threat.abuse_score ?? "N/A"}
                     </strong>
 
                   </div>

@@ -1,0 +1,21 @@
+name: Development stack
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  isolated-demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 docker/setup.py
+      - run: docker compose --profile ai config --quiet
+      - run: docker compose up --build -d --wait --wait-timeout 150
+      - run: python3 docker/smoke.py
+      - run: docker compose up -d --wait --wait-timeout 150 --scale api=2
+      - run: docker compose exec -T --index 1 api python -I -B tests/run_offline.py
+      - run: python3 docker/smoke.py --replicas 2
+      - run: docker compose down
+        if: always()

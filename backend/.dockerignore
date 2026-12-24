@@ -1,0 +1,10 @@
+**
+!requirements.dev.lock
+!app/
+!app/**/*.py
+!tests/
+!tests/**/*.py
+!dev_api.py
+app/**/test_*.py
+**/.env*
+**/__pycache__

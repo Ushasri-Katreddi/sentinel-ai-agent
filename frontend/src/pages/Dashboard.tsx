@@ -32,7 +32,9 @@ function Dashboard() {
         <h1>Sentinel AI Dashboard</h1>
 
         <p>
-          Autonomous Cybersecurity Threat Intelligence
+          {import.meta.env.VITE_SYNTHETIC_DEMO === "true"
+            ? "Development · Synthetic events · Local rules only"
+            : "Autonomous Cybersecurity Threat Intelligence"}
         </p>
       </div>
 
