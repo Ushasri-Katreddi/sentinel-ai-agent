@@ -90,6 +90,12 @@ NGINX serves the compiled UI and routes same-origin requests to one or more API 
 
 The user requested separate branches for new features. Follow the [Git workflow](../AGENTS.md#git-workflow) and record branch creation in the [tracker](FEATURES.md). Separate branches allow each feature to be reviewed and reverted independently. Uncommitted edits can follow a branch switch, so check the working tree and dependency baseline before starting another feature. Remote publication remains separately authorized.
 
+### D-030 · Versioned development history · PBI-005
+
+[PBI-005](PBI-005.md) implements the mapping and migration portion of D-003 and replaces D-028's startup table creation. Both import paths share one ORM class. A frozen Alembic revision upgrades compatible history and records its version under the same PostgreSQL transaction lock as demo seeding. Table creation alone could never repair existing drift. A separate deployment migrator would remove DDL privileges from API replicas and remains preferable before customer rollout. The demo keeps its isolated owner role and existing startup command.
+
+Keep historical IDs and timestamps. Missing legacy detection times stay unknown. New rows require detection times. Reject incompatible history in full and recover from a separately restored backup. This avoids a lossy universal downgrade. Tenant keys and RLS depend on authenticated ownership and remain separate work. See [verification and recovery](PBI-005.md#verification-and-recovery) and the [tracker](FEATURES.md).
+
 ## Open sizing assumptions for PBI-002
 
 The brief proposes 10 organizations at 20 events per second each, 1,000 peak events per second, 1 KB per event and 30 days of raw retention. This implies 518.4 million events and 518.4 GB raw over 30 days before indexes, replicas and backups. Validate ingestion p95 below 250 ms and local detection p95 below 5 seconds under documented loads. No capacity, cost, SLO, RPO or RTO has been verified.
@@ -106,3 +112,4 @@ The brief proposes 10 organizations at 20 events per second each, 1,000 peak eve
 | 2026-12-17 | D-027 | PBI-003 uses unittest without installing pytest. |
 | 2026-12-22 | D-028 | PBI-004 isolates the local demo from live integrations and the host database. |
 | 2026-12-23 | D-029 | Adopted the user-requested feature branch workflow starting with PBI-004. |
+| 2026-12-24 | D-030 | PBI-005 replaces development bootstrap DDL with an ordered migration and tests restore paths. |

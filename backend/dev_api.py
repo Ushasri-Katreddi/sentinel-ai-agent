@@ -11,8 +11,10 @@ from fastapi import FastAPI, Request, Response
 from redis import Redis, RedisError
 from sqlalchemy import select, text
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from app.database.database import SessionLocal, engine
+from app.database.migrate import upgrade
 from app.engines.threat_engine import ThreatEngine
 from app.models.threat_analysis import ThreatAnalysis
 from app.schemas.threat import ThreatLog
@@ -35,27 +37,35 @@ def local_analysis(log: ThreatLog) -> ThreatAnalysis:
     )
 
 
+def initialize(db: Session) -> None:
+    # Hold the migration lock through seeding, including concurrent replica starts.
+    upgrade(db.connection())
+    if db.scalar(select(ThreatAnalysis.id).limit(1)) is not None:
+        return
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    for i, attempts in enumerate((1, 10, 12, 15), start=1):
+        db.add(local_analysis(ThreatLog(
+            timestamp=now - timedelta(minutes=5 - i),
+            source_ip=f"192.0.2.{i}", destination_ip="198.51.100.10",
+            username="admin" if i >= 3 else "demo",
+            event="Synthetic failed login", failed_attempts=attempts,
+            country="Unknown" if i == 4 else "IN", device="workstation",
+        )))
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if (engine.url.host, engine.url.database, engine.url.username) != (
         "db", "sentinel_dev", "sentinel_app"
     ) or os.environ.get("PYTHON_DOTENV_DISABLED") != "1":
         raise RuntimeError("Development startup requires the isolated Compose database")
-    with SessionLocal.begin() as db:
-        # Serialize table creation and fixtures across simultaneous replica starts.
-        db.execute(text("SELECT pg_advisory_xact_lock(4004)"))
-        ThreatAnalysis.__table__.create(db.connection(), checkfirst=True)
-        if db.scalar(select(ThreatAnalysis.id).limit(1)) is None:
-            now = datetime.now(timezone.utc).replace(tzinfo=None)
-            for i, attempts in enumerate((1, 10, 12, 15), start=1):
-                db.add(local_analysis(ThreatLog(
-                    timestamp=now - timedelta(minutes=5 - i),
-                    source_ip=f"192.0.2.{i}", destination_ip="198.51.100.10",
-                    username="admin" if i >= 3 else "demo",
-                    event="Synthetic failed login", failed_attempts=attempts,
-                    country="Unknown" if i == 4 else "IN", device="workstation",
-                )))
     try:
+        try:
+            with SessionLocal.begin() as db:
+                initialize(db)
+        except Exception:
+            # Driver exceptions may contain a failing row. Avoid leaking it to startup logs.
+            raise RuntimeError("Development migration or seed failed. See docs/PBI-005.md.") from None
         yield
     finally:
         cache.close()

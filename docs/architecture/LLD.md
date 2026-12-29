@@ -8,6 +8,8 @@ This document specifies proposed contracts for the first secure end-to-end workf
 
 ## 1. Module contracts
 
+The [PBI-005 development schema](../PBI-005.md#schema-contract) keeps the legacy integer key and isolated synthetic history. The tenant-aware tables below remain target contracts.
+
 Under `backend/app/`, keep HTTP adapters thin. Application services enforce permission and transaction boundaries. Domain functions receive validated values, a clock and immutable policy versions. Infrastructure adapters implement storage and provider interfaces. Create modules as their PBIs land.
 
 | Module | Input → output | Invariant |

@@ -3,7 +3,7 @@ An autonomous AI-powered cybersecurity threat intelligence platform built with L
 
 ## Run the isolated development dashboard
 
-With Docker Desktop running in Linux container mode, run these commands from the repository root.
+For an existing demo volume, [back up and verify the restore](docs/PBI-005.md#before-reusing-a-pbi-004-volume) before starting the new API. Startup now runs Alembic. For a fresh installation with Docker Desktop running in Linux container mode, run these commands from the repository root.
 
 ```powershell
 python -B docker/setup.py

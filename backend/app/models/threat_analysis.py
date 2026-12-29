@@ -1,13 +1,18 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, String, JSON
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Float, Index, Integer, String, JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.database.database import Base
+from app.database.base import Base
 
 
 class ThreatAnalysis(Base):
     __tablename__ = "threat_analyses"
+    __table_args__ = (
+        CheckConstraint("score BETWEEN 0 AND 100", name="ck_threat_score"),
+        CheckConstraint("failed_attempts >= 0", name="ck_threat_attempts"),
+        Index("ix_threat_detected_id", "detected_at", "id"),
+    )
 
     # ============================================================
     # IDENTIFICATION
@@ -16,7 +21,6 @@ class ThreatAnalysis(Base):
     id: Mapped[int] = mapped_column(
         Integer,
         primary_key=True,
-        index=True,
         autoincrement=True,
     )
 
@@ -28,7 +32,7 @@ class ThreatAnalysis(Base):
     )
 
     # Actual time Sentinel processed/detected the threat
-    detected_at: Mapped[datetime] = mapped_column(
+    detected_at: Mapped[datetime | None] = mapped_column(
         DateTime,
         default=datetime.utcnow,
         nullable=False,
