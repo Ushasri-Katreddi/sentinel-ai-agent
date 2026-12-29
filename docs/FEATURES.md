@@ -2,7 +2,7 @@
 
 This file is the source of truth for delivery. See [engineering standards](../AGENTS.md) and [design decisions](DESIGN_DECISIONS.md). Initial baseline on 2026-12-17 at `275a260`.
 
-**Current checkpoint** — PBIs 001–004 closed for local development. [PBI-005](PBI-005.md) is in review. Local Docker and schema verification passed. Hosted CI remains unverified.
+**Current checkpoint** — PBIs 001–005 closed for local development. [PBI-005](PBI-005.md#closure-review) merged into main at `c9ba66f`. Hosted CI remains unverified. PBI-006 is planned.
 
 **Baseline** — Existing FastAPI routes, React pages, PostgreSQL analyses, Zeek adapter, fixed LangGraph graph, rule scoring, Random Forest, local IOC lookup, AbuseIPDB, Ollama and email are migration inputs. Their presence does not satisfy the 2.0 checks. Keep legacy routes away from customer traffic pending access controls and reliable persistence.
 
@@ -53,7 +53,7 @@ No benchmark results yet. Report notification delivery separately from detection
 
 | PBI | Deliverable | Needs | Status | Completion check |
 |---|---|---|---|---|
-| PBI-005 | [Database foundation](PBI-005.md) | 004 | Review | Unified mapping, Alembic baseline, constraints and indexes. [11 offline checks and five PostgreSQL recovery cases](PBI-005.md#evidence-on-24-december-2026) passed. |
+| PBI-005 | [Database foundation](PBI-005.md) | 004 | Done | Unified mapping, Alembic baseline, constraints and indexes. [11 offline checks and five PostgreSQL recovery cases](PBI-005.md#evidence-on-24-december-2026) passed. |
 | PBI-006 | OIDC authentication | 005 | Planned | Verify issuer, audience, expiry and signatures. Exercise SSO, MFA, email verification and recovery through the provider. |
 | PBI-007 | Organizations and membership | 006 | Planned | Register, invite, accept, switch and revoke membership. Deny unauthorized switching and persist organization settings. |
 | PBI-008 | RBAC | 007 | Planned | Test platform and tenant admins, managers, analysts, auditors, viewers and machine identities against a deny-by-default permission matrix. |
@@ -187,3 +187,4 @@ Open new PBIs only after measurement justifies streaming, dedicated search, ML o
 | 2026-12-28 | PBI-005 | Review continues. [Manual Docker rehearsal](PBI-005.md#docker-rehearsal-results) passed on sentinel_restore_check. The sentinel_dev upgrade and replica verification remain open. |
 | 2026-12-29 | PBI-005 | [Two-replica smoke test](PBI-005.md#smoke-test-on-29-december-2026) passed after starting the stack. Review continues pending direct sentinel_dev schema verification. |
 | 2026-12-29 | PBI-005 | [Final local schema check](PBI-005.md#main-database-verification) passed on sentinel_dev. Awaiting review before closure. |
+| 2026-12-29 | PBI-005 | [Local review complete](PBI-005.md#closure-review). User merged and pushed `c9ba66f` to main. Hosted CI remains unverified. |
