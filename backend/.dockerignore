@@ -5,6 +5,8 @@
 !tests/
 !tests/**/*.py
 !dev_api.py
+!migrations/
+!migrations/**/*.py
 app/**/test_*.py
 **/.env*
 **/__pycache__

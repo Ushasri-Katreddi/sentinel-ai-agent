@@ -4,6 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 COPY requirements.dev.lock .
 RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.dev.lock && pip check
 COPY app/ app/
+COPY migrations/ migrations/
 COPY tests/ tests/
 COPY dev_api.py .
 USER 10001:10001

@@ -1,10 +1,11 @@
 # Sentinel AI learning notes
 
-One Markdown file per technology. These notes explain the development stack as of PBI-004. The [feature tracker](../FEATURES.md) records delivery status and the [decision log](../DESIGN_DECISIONS.md) explains design choices.
+One Markdown file per technology. These notes cover the development stack through PBI-005. The [feature tracker](../FEATURES.md) records delivery status and the [decision log](../DESIGN_DECISIONS.md) explains design choices.
 
 | Topic | Question to start with | Try it |
 |---|---|---|
 | [Docker](Docker.md) | How do I tell whether Redis is running? | Start the existing container and check connectivity |
+| [PostgreSQL](PostgreSQL.md) | Which database am I looking at? | Check the server, schema and migration status before rebuilding |
 | [Redis](Redis.md) | If Redis is connected, why do repeated logins still need a counter? | Compare a Redis ping with API readiness |
 | [NGINX](NGINX.md) | How does one browser address reach multiple FastAPI processes? | Inspect the responding replica ID |
 

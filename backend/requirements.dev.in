@@ -1,4 +1,5 @@
 # Linux development API only. Keep the legacy ML environment separate.
+alembic>=1.16,<2
 fastapi>=0.121,<1
 uvicorn>=0.35,<1
 SQLAlchemy>=2.0,<2.1

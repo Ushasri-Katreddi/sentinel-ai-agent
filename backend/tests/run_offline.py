@@ -1,5 +1,6 @@
 """Run curated characterization tests without importing legacy script suites."""
 
+import platform
 import sys
 import unittest
 from pathlib import Path
@@ -14,6 +15,8 @@ def deny_external_io(event: str, args: tuple[object, ...]) -> None:
 
 
 def main() -> int:
+    # Cache local machine metadata before SQLAlchemy imports on Windows.
+    platform.machine()
     sys.addaudithook(deny_external_io)
     sys.path.insert(0, str(TESTS.parent))
     suite = unittest.defaultTestLoader.discover(str(TESTS / "unit"), "test_offline_*.py")
